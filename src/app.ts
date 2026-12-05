@@ -9,16 +9,31 @@ import { gameRouter } from './routes/game.js'
 import { leaderboardRouter } from './routes/leaderboard.js'
 import { adminRouter } from './routes/admin.js'
 import { contentRouter } from './routes/content.js'
+import { prisma } from './lib/prisma.js'
+import { isCredentialedAuthPath, isOriginAllowed } from './lib/cors.js'
 
 export function createApp() {
   const app = express()
-  const allowedOrigins = (process.env.CORS_ORIGIN ?? 'http://localhost:5173')
-    .split(',')
-    .map((origin) => origin.trim())
 
   app.disable('x-powered-by')
   app.use(helmet())
-  app.use(cors({ origin: allowedOrigins, credentials: true }))
+  app.use((request, response, next) => {
+    const origin = request.get('Origin')
+    if (origin && !isOriginAllowed(origin)) {
+      return response.status(403).json({ error: 'Origin not allowed' })
+    }
+    next()
+  })
+  app.use(cors((request, callback) => {
+    const origin = request.get('Origin')
+    callback(null, {
+      origin: origin && isOriginAllowed(origin) ? origin : false,
+      methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Authorization', 'Content-Type'],
+      credentials: isCredentialedAuthPath(request.path),
+      optionsSuccessStatus: 204,
+    })
+  }))
   app.use(express.json({ limit: '1mb' }))
   app.use(cookieParser())
   app.use('/api/v1/auth', rateLimit({
@@ -30,6 +45,16 @@ export function createApp() {
 
   app.get('/health', (_request, response) => {
     response.json({ status: 'ok', service: 'puzzle-game-api' })
+  })
+
+  app.get('/ready', async (_request, response) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`
+      response.json({ status: 'ready' })
+    } catch {
+      console.warn('Readiness check failed: database query unavailable')
+      response.status(503).json({ status: 'not_ready' })
+    }
   })
 
   app.get('/api/v1', (_request, response) => {

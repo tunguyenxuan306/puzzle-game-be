@@ -3,16 +3,17 @@ import { Server } from 'socket.io'
 import { createApp } from './app.js'
 import { prisma } from './lib/prisma.js'
 import { verifyAccessToken } from './lib/tokens.js'
+import { createSocketCorsOptions, isOriginAllowed } from './lib/cors.js'
 
 const port = Number(process.env.PORT ?? 4000)
 const app = createApp()
 const httpServer = createServer(app)
-const allowedOrigins = (process.env.CORS_ORIGIN ?? 'http://localhost:5173')
-  .split(',')
-  .map((origin) => origin.trim())
 
 const io = new Server(httpServer, {
-  cors: { origin: allowedOrigins, credentials: true },
+  cors: createSocketCorsOptions(),
+  allowRequest: (request, callback) => {
+    callback(null, isOriginAllowed(request.headers.origin))
+  },
 })
 
 io.on('connection', (socket) => {
