@@ -1,0 +1,283 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  SUPER_ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  LOCKED
+  DISABLED
+}
+
+enum RoomStatus {
+  WAITING
+  READY
+  PLAYING
+  COMPLETED
+  CANCELLED
+}
+
+enum RoomVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum GameMode {
+  SOLO
+  COMPETITION
+}
+
+enum SessionStatus {
+  WAITING
+  PLAYING
+  COMPLETED
+  CANCELLED
+}
+
+enum ParticipantStatus {
+  WAITING
+  READY
+  PLAYING
+  COMPLETED
+  DISCONNECTED
+  CANCELLED
+}
+
+enum ImageSource {
+  LIBRARY
+  UPLOAD
+}
+
+enum ImageStatus {
+  VISIBLE
+  HIDDEN
+  DELETED
+}
+
+model User {
+  id             String          @id @default(cuid())
+  email          String          @unique
+  passwordHash   String?
+  displayName    String
+  avatarUrl      String?
+  role           Role            @default(USER)
+  status         AccountStatus   @default(ACTIVE)
+  emailVerified  Boolean         @default(false)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  accounts       OAuthAccount[]
+  refreshTokens  RefreshToken[]
+  ownedRooms     Room[]          @relation("RoomOwner")
+  memberships    RoomMember[]
+  invitations    RoomInvitation[] @relation("InvitedUser")
+  sentInvitations RoomInvitation[] @relation("Inviter")
+  sessions       GameParticipant[]
+  results        GameResult[]
+  uploadedImages Image[]
+  adminLogs      AdminLog[]      @relation("AdminActor")
+}
+
+model OAuthAccount {
+  id         String   @id @default(cuid())
+  userId     String
+  provider   String
+  providerId String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([provider, providerId])
+  @@index([userId])
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  replacedById String?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+}
+
+model Room {
+  id          String          @id @default(cuid())
+  code        String          @unique
+  name        String
+  visibility  RoomVisibility  @default(PUBLIC)
+  status      RoomStatus      @default(WAITING)
+  ownerId     String
+  owner       User            @relation("RoomOwner", fields: [ownerId], references: [id])
+  members     RoomMember[]
+  invitations RoomInvitation[]
+  sessions    GameSession[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([ownerId, status])
+  @@index([visibility, status])
+}
+
+model RoomMember {
+  id       String   @id @default(cuid())
+  roomId   String
+  userId   String
+  joinedAt DateTime @default(now())
+  leftAt   DateTime?
+  room     Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@index([userId])
+}
+
+model RoomInvitation {
+  id        String   @id @default(cuid())
+  roomId    String
+  inviterId String
+  inviteeId String
+  expiresAt DateTime
+  acceptedAt DateTime?
+  createdAt DateTime @default(now())
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  inviter   User     @relation("Inviter", fields: [inviterId], references: [id], onDelete: Cascade)
+  invitee   User     @relation("InvitedUser", fields: [inviteeId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, inviteeId])
+  @@index([inviteeId, acceptedAt])
+}
+
+model Level {
+  id          String   @id @default(cuid())
+  number      Int      @unique
+  name        String
+  gridColumns Int
+  gridRows    Int
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  sessions    GameSession[]
+
+  @@index([enabled, number])
+}
+
+model Image {
+  id           String      @id @default(cuid())
+  source       ImageSource
+  status       ImageStatus @default(VISIBLE)
+  title        String
+  category     String?
+  originalUrl  String
+  thumbnailUrl String
+  publicId     String?
+  mimeType     String
+  width        Int
+  height       Int
+  fileSize     Int
+  uploaderId   String?
+  uploader     User?       @relation(fields: [uploaderId], references: [id])
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  sessions     GameSession[]
+
+  @@index([status, source])
+  @@index([category, status])
+}
+
+model GameSession {
+  id          String        @id @default(cuid())
+  roomId      String?
+  mode        GameMode
+  status      SessionStatus @default(WAITING)
+  levelId     String
+  imageId     String
+  startedAt   DateTime?
+  endedAt     DateTime?
+  cancelReason String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  room        Room?         @relation(fields: [roomId], references: [id])
+  level       Level         @relation(fields: [levelId], references: [id])
+  image       Image         @relation(fields: [imageId], references: [id])
+  participants GameParticipant[]
+  results     GameResult[]
+
+  @@index([roomId, status])
+  @@index([mode, status, createdAt])
+  @@index([levelId, createdAt])
+}
+
+model GameParticipant {
+  id        String            @id @default(cuid())
+  sessionId String
+  userId    String
+  status    ParticipantStatus @default(WAITING)
+  joinedAt  DateTime          @default(now())
+  leftAt    DateTime?
+  startedAt DateTime?
+  session   GameSession       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  result    GameResult?
+
+  @@unique([sessionId, userId])
+  @@index([userId, status])
+}
+
+model GameResult {
+  id             String      @id @default(cuid())
+  sessionId      String
+  participantId  String      @unique
+  userId         String
+  levelId        String
+  elapsedMs      Int
+  valid          Boolean     @default(false)
+  suspicious     Boolean     @default(false)
+  rank           Int?
+  completedAt    DateTime
+  createdAt      DateTime    @default(now())
+  session        GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  participant    GameParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([levelId, valid, elapsedMs])
+  @@index([userId, valid, levelId])
+  @@index([sessionId, rank])
+}
+
+model GameEvent {
+  id          String   @id @default(cuid())
+  sessionId   String
+  participantId String
+  type        String
+  sequence    Int
+  payload     Json
+  createdAt   DateTime @default(now())
+
+  @@unique([participantId, sequence])
+  @@index([sessionId, createdAt])
+}
+
+model AdminLog {
+  id          String   @id @default(cuid())
+  actorId     String
+  action      String
+  entityType  String
+  entityId    String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  actor       User     @relation("AdminActor", fields: [actorId], references: [id])
+
+  @@index([actorId, createdAt])
+  @@index([entityType, createdAt])
+}

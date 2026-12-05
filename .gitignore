@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Builds and test output
+dist/
+coverage/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+
+# Local database files
+prisma/*.db
